@@ -989,6 +989,36 @@ class just_avatar_class extends PIXI.Container{
 
 }
 
+class gChatMsgClass extends PIXI.Container {
+
+	constructor() {
+
+		super();
+		this.text=new PIXI.BitmapText('', {fontName: 'bahnschrift48s',fontSize: 21,align: 'left',lineSpacing:42})
+		this.text.maxWidth=500
+		this.text.tint=0xFFFF00
+
+		this.name_text=new PIXI.BitmapText('', {fontName: 'bahnschrift48s',fontSize: 21,align: 'left'})
+		this.name_text.tint=0xFFFFFF
+		this.tm=0
+
+		this.addChild(this.text,this.name_text)
+	}
+
+	set(params){		
+		
+		let sender_name = params.name || 'Неизв.'
+		if (sender_name.length > 10) sender_name = sender_name.substring(0, 10)
+						
+		this.text.tint=params.textTint
+		this.text.text=sender_name+': '+params.text
+		
+		this.name_text.tint=params.nameTint
+		this.name_text.text=sender_name+':'
+
+	}
+}
+
 anim3={
 
 	c1: 1.70158,
@@ -1187,7 +1217,7 @@ anim3={
 			let ind=0;
 			for (const param in inp_params) {
 
-				const s=inp_params[param][0];
+				const s=inp_params[param][0]??obj[param];
 				let f=inp_params[param][1];
 				const d=f-s;
 
@@ -1695,49 +1725,208 @@ pmsg={
 
 }
 
+gChat={
+
+	chatOut:1,
+	chatIn:1,
+	curBottomY:0,
+	
+	init(){
+		
+		this.chatOut=1
+		this.chatIn=1
+		this.curBottomY=0
+		objects.gChatWriteBtn.alpha=1
+		objects.gChatTurnOffBtn.alpha=1
+		objects.gChatMsgsCont.y=objects.gChatMsgsCont.sy
+		objects.gChatMsgs.forEach(m=>m.visible=false)
+		
+	},
+	
+	activate(){
+		
+		anim3.add(objects.gChatCont,{y:[450, objects.gChatCont.sy,'linear']},true,0.1);
+		
+	},
+	
+	async writeBtnDown(){
+				
+		if (anim3.any_on()){
+			sound.play('locked')
+			return
+		}
+		
+		if (my_data.blocked){
+			this.serviceMsg('Вы не можете писать в чат, так как вы находитесь в черном списке');			
+			sound.play('locked');
+			return;				
+		}
+				
+		if (!this.chatOut){
+			this.serviceMsg('Соперник отключил чат');			
+			sound.play('locked');
+			return;				
+		}	
+				
+		sound.play('click')
+				
+		anim3.add(objects.gChatWriteBtn,{scale_xy:[0.666, 0.6,'ease2back']},true,0.1);
+				
+		const msg=await keyboard.read();
+		if (msg){
+			fbs.ref('inbox/'+opp_data.uid).set({sender:my_data.uid,tm:Date.now(),chat:msg});
+			this.outMsg(msg)			
+		};	
+		
+	},
+	
+	processChatMsg(msg){
+				
+		sound.play('chatMsg')
+		this.incMsg(msg)
+		
+		//notification
+		if (!objects.gChatCont.visible) objects.gChatNewMsg.visible=true
+			
+	},
+	
+	noChatCommand(){	
+	
+		this.chatOut=0;
+		this.serviceMsg('Соперник отключил чат!')
+		objects.gChatWriteBtn.alpha=0.3;
+		sound.play('click')
+		
+		//notification
+		if (!objects.gChatCont.visible) objects.gChatNewMsg.visible=true
+
+	},
+	
+	turnOffInc(){
+		
+		if (!this.chatIn) return
+
+		if (my_data.blocked){
+			gChat.serviceMsg('Эта опция недоступна, так как вы находитесь в черном списке')		
+			sound.play('locked')
+			return
+		}
+		
+		
+		this.chatIn=0		
+		objects.gChatTurnOffBtn.alpha=0.3
+		fbs.ref('inbox/'+opp_data.uid).set({sender:my_data.uid,noChat:1,tm:Date.now()});
+		gChat.serviceMsg('Вы отключили чат!')
+	},
+	
+	incMsg(text){
+		
+		this.addMsg({name:opp_data.name,text,nameTint:0xFFFF00,textTint:0xC2F1C8})
+		
+	},
+	
+	outMsg(text){
+		
+		sound.play('chatMsg')
+		this.addMsg({name:my_data.name,text,nameTint:0xFFFF00,textTint:0xFFFFFF})
+		
+	},
+	
+	serviceMsg(text){
+		
+		sound.play('chatMsg')
+		this.addMsg({name:'Admin: ',text,nameTint:0xffff99,textTint:0x99ff99})
+		
+	},
+			
+	closeBtnDown(){
+		
+		if (anim3.any_on()){
+			sound.play('locked')
+			return
+		}
+		sound.play('close_it')
+		this.close()
+		
+	},
+	
+	async close(){
+		
+		
+		anim3.add(objects.gChatCont,{y:[, 450,'linear']},false,0.1);
+		
+	},
+	
+	getMsgHolder() {
+				
+		const freeMessage = objects.gChatMsgs.find(m => !m.visible);
+		if (freeMessage) return freeMessage;
+		
+		let oldestMsg={tm:Infinity}
+		
+		for (const msg of objects.gChatMsgs)			
+			if (msg.tm<oldestMsg.tm)
+				oldestMsg=msg
+		return oldestMsg
+
+	},
+	
+	addMsg(params={name:'',text:'',nameTint:0xffffff,textTint:0xffffff}){		
+		
+		//take old or invisible message
+		const numOfVisMsgs=objects.gChatMsgs.filter(m=>m.visible).length
+		const msgHolder=this.getMsgHolder()
+				
+		msgHolder.set(params)
+		msgHolder.visible=true
+		msgHolder.tm=Date.now()
+		msgHolder.y=this.curBottomY
+			
+		this.curBottomY+=(msgHolder.height+5)		
+		
+		const overflow=objects.gChatMsgsCont.y+this.curBottomY-240
+		if (overflow>0){
+			const tarY=objects.gChatMsgsCont.y-overflow
+			anim3.add(objects.gChatMsgsCont,{y:[, tarY,'linear']}, true, 0.1);			
+		}	
+	}
+	
+	
+}
+
 hintMsg={
 	
-	resolver:null,
+	version:1,
 
 	async add({t='text', timeout=3000,snd='message'}={}) {
 
-		if (this.resolver) this.resolver('forced')
+		this.version++
+		const version=this.version
 				
 		//воспроизводим звук
 		sound.play(snd);
 
 		objects.hintMsgText.text=t
-		const animRes=await anim3.add(objects.hintMsgCont,{alpha:[0,1,'linear']}, true, 3);
-
-		if (animRes===2){
-			console.log('hintMsg stopped, promise not started, new arrived')
-			return
-		} 
+		this.setBcgSize(objects.hintMsgText.width+40,objects.hintMsgText.height+35)
+		await anim3.add(objects.hintMsgCont,{alpha:[0,1,'linear']}, true, 0.2)
+		if (version!==this.version) return
 		
-		const res=await new Promise(r => {
-			
-			const timer = setTimeout(()=>{
-				if(!this.resolver) return
-				this.resolver(1)
-				console.log('hintMsg resolved on timeout')
-			},timeout)	
-			
-			this.resolver=(v)=>{
-				r(v)
-				this.resolver=null
-				clearTimeout(timer)
-				console.log('hintMsg resolved on msg')
-			}	
-		})
-
-		if (res==='forced'){
-			console.log('hintMsg stopped forced and not closed')
-			return
-		} 
+		await new Promise(r => {setTimeout(r, 2000)})
+		if (version!==this.version)	return
 
 		anim3.add(objects.hintMsgCont,{alpha:[1,0,'linear']}, false, 0.25);
 	},
 	
+	setBcgSize(w,h){
+		
+		objects.hintMsgBcg.height=h
+		objects.hintMsgBcg.width=w
+		
+		objects.hintMsgBcg.x=10+(180-w)*0.5
+		objects.hintMsgBcg.y=10+(60-h)*0.5
+	
+		
+	},	
 
 	clicked() {
 		if (hint.Msg.resolver) hintMsg.resolver(1)
@@ -2312,7 +2501,8 @@ online_player={
 		this.me_conf_play=0
 		this.opp_conf_play=0
 
-		objects.game_buttons.visible=true
+
+		anim3.add(objects.gameBtnsCont,{x:[800,objects.gameBtnsCont.sx,'linear']}, true, 0.3)
 		objects.timer_cont.visible=true
 
 		//время начала игры
@@ -2329,6 +2519,10 @@ online_player={
 		my_data.win_rating = this.calc_new_rating(my_data.rating, WIN)
 		my_data.draw_rating = this.calc_new_rating(my_data.rating, DRAW)
 		fbs.ref('players/'+my_data.uid+'/rating').set(my_data.lose_rating)
+		
+		//чат
+		gChat.init()
+		objects.gChatNewMsg.visible=false
 		
 		opponent=this
 		
@@ -2431,63 +2625,15 @@ online_player={
 
 	},
 
-	game_btn_down(e){
-
-		if (anim3.any_on()||game.state!=='on'){
-			sound.play('locked');
-			return
-		};
-
-
-		my_log.add({e:'game_btn_down',tm:Date.now()})
-		let mx = e.data.global.x/app.stage.scale.x - objects.game_buttons.sx;
-		let my = e.data.global.y/app.stage.scale.y - objects.game_buttons.sy;
-
-		let buttons_pos = [this.stickers_button_pos, this.chat_button_pos, this.giveup_button_pos];
-
-		let min_dist=999;
-		let min_button_id=-1;
-
-		for (let b = 0 ; b < 3 ; b++) {
-
-			const anchor_pos = buttons_pos[b];
-			const dx = mx-anchor_pos[0];
-			const dy = my-anchor_pos[1];
-			const d = Math.sqrt(dx * dx + dy * dy);
-
-			if (d < 40 && d < min_dist) {
-				min_dist = d;
-				min_button_id = b;
-			}
-		}
-
-		//подсветка кнопки
-		if (min_button_id !== -1) {
-			sound.play('click');
-			objects.hl_main_button.x=buttons_pos[min_button_id][0]+objects.game_buttons.sx;
-			objects.hl_main_button.y=buttons_pos[min_button_id][1]+objects.game_buttons.sy;
-			anim3.add(objects.hl_main_button,{alpha:[1,0,'linear']}, false, 0.6,false);
-		}
-
-
-		if (min_button_id === 0)
-			stickers.show_panel();
-		if (min_button_id === 1)
-			this.send_message();
-		if (min_button_id === 2)
-			this.exit_button_down();
-
-
-	},
-
-	async exit_button_down(){
+	async giveupBtnDown(){
 
 		if (Date.now()-this.start_time<30000){
-			pmsg.add([{t:'Нельзя сдаваться в начале игры'},{t:'can nott give up at the beginning of the game'}][LANG])
+			hintMsg.add({t:['Нельзя сдаваться в начале игры','can nott give up at the beginning of the game'][LANG],snd:'locked'})
 			return;
 		}
 
-		my_log.add({e:'exit_button_down',tm:Date.now()})
+		//my_log.add({e:'exit_button_down',tm:Date.now()})
+		anim3.add(objects.giveupBtn,{scale_xy:[0.666, 0.6,'ease2back']},true,0.1);
 		const res = await confirm_dialog.show(['Сдаетесь?','Giveup?'][LANG]);
 		if (res==='ok'&&game.state==='on'){
 			fbs.ref('inbox/'+opp_data.uid).set({message:'END',sender:my_data.uid,tm:Date.now()});
@@ -2496,30 +2642,34 @@ online_player={
 
 	},
 
-	async send_message(){
-
-		if (anim3.any_on()||objects.stickers_cont.visible) {
+	chatBtnDown(){
+				
+		if (objects.gChatCont.visible){
 			sound.play('locked');
-			return
-		};
-
-		if (my_data.blocked){
-			pmsg.add({t:'Вы в черном списке.'});
-			return;
+			return;				
 		}
-
 		
-		const msg=await keyboard.read();
+		sound.play('click')
+		anim3.add(objects.gChatBtn,{scale_xy:[0.666, 0.6,'ease2back']},true,0.1);
+		
+		objects.gChatNewMsg.visible=false
+		gChat.activate()
+		
+		
+	},
 
-		//если есть данные то отправляем из сопернику
-		if (msg) {
-			my_log.add({e:'send_message',msg,tm:Date.now()})
-			fbs.ref('inbox/'+opp_data.uid).set({sender:my_data.uid,message:'CHAT',tm:Date.now(),data:msg})
-			pmsg.add([{t:'Сообщение отправлено сопернику'},{t:'Message was sent'}][LANG])
-		}
-
-		//console.log(msg);
-
+	stickersBtnDown(){
+		
+		if (anim3.any_on()||objects.stickers_cont.visible||objects.big_msg_cont.visible || state!=='p'){
+			sound.play('locked');
+			return;				
+		}	
+		
+		sound.play('click')
+		anim3.add(objects.stickersBtn,{scale_xy:[0.666, 0.6,'ease2back']},true,0.1);
+		
+		stickers.show_panel()
+		
 	},
 
 	connection_change(on){
@@ -2595,12 +2745,6 @@ online_player={
 				game.stop('opp_timeout')
 			}
 		}
-
-	},
-
-	chat(t){
-
-		pmsg.add({t,timeout:10000,snd:'online_message'});
 
 	},
 
@@ -2742,12 +2886,26 @@ my_player={
 		//получаем информацию о возможности коннекта
 		[fit_dw,fit_uw,empty_board,fit]=game.get_available_connects(chip)
 
-		//если нет коннекта или костяшка не моя
-		if (!fit||!chip.mine||!my_turn) {
-			sound.play('locked');
+		if (!my_turn) {
+			hintMsg.add({t:['Сейчас не ваша очередь','Not your turn!'][LANG],snd:'locked'})
 			anim3.add(chip,{x:[chip.x,chip.x+3,'shake']}, true, 0.15);
 			return;
 		}
+
+		if (!chip.mine) {
+			hintMsg.add({t:['Это не ваша кость','Not your tile!'][LANG],snd:'locked'})
+			anim3.add(chip,{x:[chip.x,chip.x+3,'shake']}, true, 0.15);
+			return;
+		}
+		
+		//если нет коннекта или костяшка не моя
+		if (!fit) {
+			hintMsg.add({t:['Эта кость не подходит','This tile not fit!'][LANG],snd:'locked'})
+			anim3.add(chip,{x:[chip.x,chip.x+3,'shake']}, true, 0.15);
+			return;
+		}
+		
+
 
 		sound.play('domino2');
 		//если нажали на ждущую костяшку то убираем ее
@@ -2826,7 +2984,7 @@ my_player={
 		if (game.have_move_to_go(my_player.chips)){
 
 			anim3.add(objects.bazar_button_cont,{x:[objects.bazar_button_cont.x,objects.bazar_button_cont.x+3,'shake']}, true, 0.15);
-			sound.play('locked');
+			hintMsg.add({t:['Нельзя брать с базара, у вас есть подходящая кость','You can not draw from the boneyard, you have a suitable tile!'][LANG],snd:'locked'})
 			return;
 		} 
 
@@ -2847,7 +3005,6 @@ my_player={
 			my_turn=0;
 			opponent.reset_timer();
 		}
-
 
 
 	},
@@ -3045,6 +3202,7 @@ game={
 		objects.opp_card_name.set2(opp_pdata.name,110)
 		objects.opp_card_rating.text=opp_pdata.rating
 		objects.opp_avatar.avatar.texture=opp_pdata.texture
+		opp_data.name=opp_pdata.name
 		
 	},
 	
@@ -3120,7 +3278,7 @@ game={
 	take_from_bazar(p){
 
 		if (!bazar_chips.length){
-			sound.play('locked');
+			hintMsg.add({t:['Базар пустой!','Boneyard is empty'][LANG],snd:'locked'})
 			return;
 		}
 
@@ -3203,7 +3361,7 @@ game={
 		objects.my_chips_cont.visible=false
 		objects.game_chips_cont.visible=false
 
-		objects.game_buttons.visible=false
+		objects.gameBtnsCont.visible=false
 		objects.sbg_button.visible=false
 		objects.bazar_button_cont.visible=false
 
@@ -4370,13 +4528,13 @@ const process_new_message = (msg)=>{
 			if (msg.message==='RESUME')
 				opponent.conf_resume=1;
 
-			//получение сообщение с ходом игорка
-			if (msg.message==='CHAT')
-				online_player.chat(msg.data);
-
-			//соперник отключил чат
-			if (msg.message==='NOCHAT')
-				online_player.nochat();
+			//новая версия нужно удалить старое
+			if (msg.noChat)
+				gChat.noChatCommand();
+			
+			//новая версия нужно убрать старое
+			if (msg.chat)
+				gChat.processChatMsg(msg.chat);
 		}
 	}
 
@@ -4833,6 +4991,9 @@ chat={
 			pmsg.add({t:'Недотупно',snd:'locked'})
 			return
 		}
+		
+		sound.play('click')
+		
 		gif_sel.activate()
 	},
 
@@ -6312,78 +6473,49 @@ lobby={
 
 stickers={
 
-	promise_resolve_send :0,
-	promise_resolve_recive :0,
-
+	version:1,
+	
 	show_panel() {
 
-		if (anim3.any_on()||objects.stickers_cont.visible) {
-			sound.play('locked');
-			return
-		};
-
-		if (!objects.stickers_cont.ready) return;
 		sound.play('click');
-
-		//ничего не делаем если панель еще не готова
-		if (!objects.stickers_cont.ready||objects.stickers_cont.visible||state!=='p') return;
-
-		//анимационное появление панели стикеров
-		anim3.add(objects.stickers_cont,{y:[450, objects.stickers_cont.sy,'easeOutBack']}, true, 0.5);
+		anim3.add(objects.stickers_cont,{y:[450, objects.stickers_cont.sy,'easeOutBack']}, true, 0.2);
 
 	},
 
 	hide_panel() {
 
 		sound.play('close_it');
-
-		if (objects.stickers_cont.ready===false)
-			return;
-
-		//анимационное появление панели стикеров
-		anim3.add(objects.stickers_cont,{y:[objects.stickers_cont.sy, -450,'easeInBack']}, false, 0.5);
+		anim3.add(objects.stickers_cont,{y:[objects.stickers_cont.sy, -450,'easeInBack']}, false, 0.2);
 
 	},
 
-	async send(id) {
-
-		if (objects.stickers_cont.ready===false)
-			return;
-
-		if (this.promise_resolve_send!==0)
-			this.promise_resolve_send("forced");
-
-		this.hide_panel();
-
-		fbs.ref('inbox/'+opp_data.uid).set({sender:my_data.uid,message:"MSG",tm:Date.now(),data:id});
-		pmsg.add([{t:'Стикер отправлен сопернику'},{t:'Sticker was sent'}][LANG]);
-
+	send(id) {
+		this.showSticker(id)
+		this.hide_panel()
+		fbs.ref('inbox/'+opp_data.uid).set({sender:my_data.uid,message:"MSG",tm:Date.now(),data:id})
 	},
-
-	async receive(id) {
-
-
-		if (this.promise_resolve_recive!==0)
-			this.promise_resolve_recive("forced");
+	
+	receive(id) {
+		this.showSticker(id)
+	},
+	
+	async showSticker(id){
+		
+		this.version++
+		const version=this.version
 
 		//воспроизводим соответствующий звук
-		sound.play('receive_sticker');
+		sound.play('receive_sticker')
 
-		objects.rec_sticker_area.texture=assets['sticker_texture_'+id];
+		objects.stickerBlock.texture=assets['sticker_texture_'+id]
 
-		await anim3.add(objects.rec_sticker_area,{x:[-150, objects.rec_sticker_area.sx,'easeOutBack']}, true, 0.5);
+		await anim3.add(objects.stickerBlock,{x:[-150, objects.stickerBlock.sx,'easeOutBack']}, true, 0.3)
+		if (version!==this.version) return
 
-		let res = await new Promise((resolve, reject) => {
-				stickers.promise_resolve_recive = resolve;
-				setTimeout(resolve, 2000)
-			}
-		);
-
-		if (res === "forced")
-			return;
-
-		anim3.add(objects.rec_sticker_area,{x:[objects.rec_sticker_area.sx, -150,'easeInBack']}, false, 0.5);
-
+		await new Promise(r => {setTimeout(r, 3000)})
+		if (version!==this.version)	return
+		
+		anim3.add(objects.stickerBlock,{x:[objects.stickerBlock.sx, -150,'easeInBack']}, false, 0.3);
 	}
 
 }
@@ -6642,6 +6774,8 @@ gif_sel={
 	close_btn_down(){
 		
 		if (anim3.any_on()) return
+		
+		sound.play('close_it')
 		this.close()
 		
 	},
@@ -6693,6 +6827,8 @@ gif_sel={
 			pmsg.add({t:`Подождите\n${sec_to_wait} сек.`})
 			return
 		}
+
+		sound.play('click')
 
 		this.prv_send=TM.s
 		console.log(`чуть не отправили ${this.sel_id}`)
@@ -6885,25 +7021,25 @@ main_loader={
 
 	async load1(){
 
-		//const pre_load_list=eval(await(await fetch('res/common/load_list.txt')).text());
 
 		const loader=new PIXI.Loader();
 
 		//добавляем текстуры из листа загрузки
-		loader.add('loader_bar_progress', git_src+'res/'+'common/loader_bar_progress.png');
-		loader.add('loader_bar_frame', git_src+'res/'+'common/loader_bar_frame.png');
+		loader.add('loader_bar_progress', git_src+'res/common/loader_bar_progress.png');
+		loader.add('loader_bar_frame', git_src+'res/common/loader_bar_frame.png');
 
 		//добавляем шрифт
 		if (LANG===0)
-			loader.add('game_title', git_src+'res/'+'common/game_title_rus.png');
+			loader.add('game_title', git_src+'res/common/game_title_rus.png');
 		else
-			loader.add('game_title', git_src+'res/'+'common/game_title_eng.png');
+			loader.add('game_title', git_src+'res/common/game_title_eng.png');
 
 		loader.add('1',COM_URL+'/fonts/bahnschrift48s/f.fnt');
+		loader.add('2',COM_URL+'/fonts/bahnschrift48/f.fnt');
 		loader.add('bcg',git_src+'bcg.jpg');
 
 		//добавляем основной загрузочный манифест
-		loader.add('main_load_list',git_src+'load_list.txt');
+		loader.add('main_load_list',git_src+'main_load_list.txt');
 
 		//переносим все в ассеты
 		await new Promise(res=>loader.load(res))
@@ -6911,7 +7047,6 @@ main_loader={
 			const res=loader.resources[res_name];
 			assets[res_name]=res.texture||res.sound||res.data;
 		}
-
 
 
 		objects.bcg=new PIXI.Sprite(assets.bcg);
@@ -7003,6 +7138,9 @@ main_loader={
 		loader.add('bazar',git_src+'sounds/bazar.mp3');
 		loader.add('top3',git_src+'sounds/top3.mp3');
 		loader.add('save',git_src+'sounds/save.mp3');
+		
+		loader.add('eng_layout',git_src+'res/common/eng_layout.png');
+		loader.add('rus_layout',git_src+'res/common/rus_layout.png');
 
 		//добавляем смешные загрузки
 		//loader.add('fun_logs', 'https://akukamil.github.io/common/fun_logs.txt');
@@ -7089,17 +7227,6 @@ main_loader={
 
 
 	}
-}
-
-async function fix_chat(){
-
-	const chat_data=await fbs_once('chat');
-
-	for (let i=0;i<1000;i++){
-		if (!chat_data[i])
-			fbs.ref('chat/'+i).set({index: i, msg: 'ПРИВЕТ', name: 'noname', tm: i+10, uid: 'debug99'})
-	}
-
 }
 
 async function init_game_env(lang) {
@@ -7271,7 +7398,7 @@ async function init_game_env(lang) {
 		}
 	}
 
-	//room_name= 'states10'
+	//room_name= 'states11'
 
 	//устанавливаем рейтинг в попап
 	objects.id_rating.text=my_data.rating;
